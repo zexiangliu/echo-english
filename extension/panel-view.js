@@ -294,10 +294,10 @@
     <nav id="settingsTabs" class="library-tabs" role="tablist" aria-label="设置分类"><button id="settingsPracticeTab" role="tab" aria-controls="settings-practice" aria-selected="false" tabindex="-1">准备与自动练习</button><button id="settingsMicTab" role="tab" aria-controls="settings-microphone" aria-selected="true">麦克风与录音</button><button id="settingsCaptionsTab" role="tab" aria-controls="settings-captions" aria-selected="false" tabindex="-1">语言与字幕</button><button id="settingsBackingTab" role="tab" aria-controls="settings-backing" aria-selected="false" tabindex="-1">伴奏与背景音</button><button id="settingsSoundTab" role="tab" aria-controls="settings-sound" aria-selected="false" tabindex="-1">声音效果</button></nav>
     <div class="settings-body" id="settingsBody"><section id="settings-sound" role="tabpanel" aria-labelledby="settingsSoundTab" class="fold-content" hidden>
           <div class="settings-group"><h3>本视频 · 统一混响</h3><p class="hint">所有段落、版本回听与整首拼接共用。原始录音保留干声，可随时重新调整。</p>
-            <div class="row"><label for="vocalReverb">混响空间</label><select id="vocalReverb"><option value="off">关闭</option><option value="ktv">KTV</option><option value="theatre">剧场</option></select></div>
+            <div class="row"><label for="vocalReverb">混响空间</label><select id="vocalReverb"><option value="off">关闭</option><option value="studio">录音棚 · 柔和板式</option><option value="ktv">KTV</option><option value="theatre">剧场</option></select></div>
             <label class="hint" for="vocalReverbAmount">混响强度 · <output id="vocalReverbValue">25%</output></label>
             <input id="vocalReverbAmount" type="range" min="0" max="2" step="0.05" value="0.25" aria-label="混响强度">
-          <p class="hint">强度过高可能使声音失真。导出过载时会整体降低音量，保留人声与伴奏比例。末尾混响按导出范围裁切。</p></div>
+          <p class="hint">录音棚模式建议从 20%–35% 开始：保留近距离人声，增加柔和空间感。强度过高可能使声音失真。导出过载时会整体降低音量，保留人声与伴奏比例。末尾混响按导出范围裁切。</p></div>
 
           <p id="soundEffectsStatus" class="hint" role="status"></p>
         </section><section id="settings-practice" role="tabpanel" aria-labelledby="settingsPracticeTab" class="fold-content" hidden>

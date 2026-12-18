@@ -118,3 +118,18 @@ test('fade-out uses the captured endpoint and handles short recordings and disab
   assert.equal(effects.normalize({fadeOutSeconds:99}).fadeOutSeconds,5);
   assert.equal(effects.durationOf(buffer(10000),{start:10,end:20,capturedEnd:14,speed:1,vocalOffset:0.2}),4.2);
 });
+
+test('studio plate has a clean predelay, smooth onset and finite stereo tail',()=>{
+  const env=environment(),context=new env.OfflineAudioContext(2,96000,48000);
+  const studio=effects.impulse(context,'studio');
+  assert.equal(effects.normalize({reverb:'studio'}).reverb,'studio');
+  assert.equal(studio.length,72000);
+  const l=studio.getChannelData(0),r=studio.getChannelData(1);
+  assert.ok(l.slice(0,1344).every(v=>v===0));
+  assert.ok(l.every(Number.isFinite));assert.ok(r.every(Number.isFinite));
+  assert.notDeepEqual(l,r);
+  const rms=a=>Math.sqrt(a.reduce((sum,v)=>sum+v*v,0)/a.length);
+  assert.ok(rms(l.slice(48000))<rms(l.slice(2400,12000))*.03);
+  assert.ok(rms(l.slice(1344,1450))<rms(l.slice(1920,2400)));
+  assert.equal(effects.impulse(context,'studio'),studio);
+});
