@@ -18,6 +18,55 @@
     }
     return rows;
   }
+  // Presentation only: never round, trim or rewrite the underlying selections.
+  function groupRows(rows,takes,cues=[]){
+    const usable=takes.filter(t=>t.capture==='vocal' && !t.withBacking && t.speed===1);
+    const lyrics=cues.filter(c=>Number.isFinite(c.start) && Number.isFinite(c.end) && c.end>c.start);
+    const snap=(value,edge)=>{
+      const nearby=lyrics.map(c=>c[edge]).filter(n=>Math.abs(n-value)<=0.75);
+      return nearby.length?nearby.reduce((a,b)=>Math.abs(a-value)<=Math.abs(b-value)?a:b):value;
+    };
+    const paragraphs=new Map();
+    for(const take of usable){
+      const key=take.cueKey || `${take.start}:${take.end}`,previous=paragraphs.get(key);
+      paragraphs.set(key,{start:Math.min(previous?.start ?? Infinity,take.start),end:Math.max(previous?.end ?? -Infinity,take.end)});
+    }
+    const starts=new Map(),ends=new Map();
+    for(const t of paragraphs.values()){
+      // Starts preceding a lyric belong to that lyric's paragraph, not a new card.
+      const start=snap(t.start,'start'),end=snap(t.end,'end');
+      starts.set(start,Math.min(starts.get(start) ?? Infinity,t.start));
+      ends.set(end,Math.max(ends.get(end) ?? -Infinity,t.end));
+    }
+    const points=[rows[0]?.start,...rows.map(r=>r.end)];
+    const breaks=new Set([0,rows.length]);
+    for(const anchor of [...starts.values(),...ends.values()]){
+      let closest=0;
+      for(let i=1;i<points.length;i++)if(Math.abs(points[i]-anchor)<Math.abs(points[closest]-anchor))closest=i;
+      breaks.add(closest);
+    }
+    const indices=[...breaks].sort((a,b)=>a-b),groups=[];
+    for(let i=0;i<indices.length-1;i++){
+      const members=rows.slice(indices[i],indices[i+1]);if(!members.length)continue;
+      const start=members[0].start,end=members.at(-1).end;
+      const candidates=[...new Map(members.flatMap(r=>r.candidates).map(t=>[t.id,t])).values()].sort((a,b)=>b.createdAt-a.createdAt || b.id.localeCompare(a.id));
+      const matching=lyrics.map((c,index)=>({c,index})).filter(({c})=>c.start<end-0.001 && c.end>start+0.001);
+      const label=matching.length?`第 ${matching[0].index+1}${matching.length>1?`–${matching.at(-1).index+1}`:''} 句`:'';
+      groups.push({start,end,members,candidates,label});
+    }
+    // Hide tiny uncovered lead/tail slivers as well; their silence stays in export.
+    for(let i=groups.length-1;i>=0;i--){
+      const group=groups[i];
+      if(group.candidates.length || group.end-group.start>0.75)continue;
+      const next=groups[i+1],previous=groups[i-1];
+      if(next?.candidates.length){next.start=group.start;next.members.unshift(...group.members);groups.splice(i,1);}
+      else if(previous?.candidates.length){previous.end=group.end;previous.members.push(...group.members);groups.splice(i,1);}
+    }
+    return groups;
+  }
+  function candidateSelection(row,id,start=row.start,end=row.end){
+    return (row.members || [row]).filter(r=>r.end>start && r.start<end).map(r=>({...selection(r,r.candidates.some(t=>t.id===id)?id:null),start:Math.max(r.start,start),end:Math.min(r.end,end)}));
+  }
   function selection(row,takeId){
     const adjustment=row.adjustments?.find(a=>a.takeId===takeId);
     return {start:row.start,end:row.end,takeId,...(adjustment?{adjustment:{...adjustment},adjustmentStart:row.start,adjustmentEnd:row.end}:{})};
@@ -31,7 +80,7 @@
   function preview(takes,duration,saved,api=root.EchoAudioExport){return api.selectionPlan(takes,duration,selections(buildRows(takes,duration,saved,api)));}
   function attach({view,doc=root.document,env=root,onRender,onDownload,onChange=()=>{},onClose=()=>{},onStar=null,musicAvailable=null,onPrepareMusic=null}){
     const $=id=>view.getElementById(id),dialog=$('assemblyDialog'),urlApi=env.URL;
-    let rows=[],takes=[],duration=0,busy=false,revision=0,url=null,editing=null,audition=null,activity='sing';
+    let rows=[],groups=[],takes=[],duration=0,busy=false,revision=0,url=null,editing=null,audition=null,activity='sing';
     // Keep only the current video's two workspaces; recording data stays in storage.
     let workspaceVideoId=null,workspaces={};
     const adjustDialog=$('assemblyAdjustDialog');
@@ -41,8 +90,8 @@
     const audio=$('assemblyAudio');
     function element(tag,text,cls){const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
     const pitchLabel=take=>env.EchoBackingPitch.label(take.backingPitch);
-    const time=seconds=>`${Math.floor(seconds/60)}:${(seconds%60).toFixed(1).padStart(4,'0')}`;
-    const title=row=>`${time(row.start)}–${time(row.end)}`;
+    const time=(seconds,precision=1)=>{const scale=10**precision,rounded=Math.round(seconds*scale)/scale;return `${Math.floor(rounded/60)}:${(rounded%60).toFixed(precision).padStart(precision+3,'0')}`;};
+    const title=row=>`${time(row.start,row.precise?3:1)}–${time(row.end,row.precise?3:1)}`;
     function isOpen(){return !!dialog.open;}
     function clearAudio(){audition=null;$('assemblyUseAudition').hidden=true;audio.pause?.();audio.removeAttribute('src');audio.load?.();audio.hidden=true;$('assemblyAudioLabel').textContent='';if(url)urlApi.revokeObjectURL(url);url=null;}
     function exportRange(){
@@ -67,7 +116,7 @@
       for(const row of rows){
         const inside=range && row.end>range.start && row.start<range.end;
         row.card.hidden=!inside;
-        if(inside)row.time.textContent=title({start:Math.max(row.start,range.start),end:Math.min(row.end,range.end)});
+        if(inside)row.time.textContent=title({start:Math.max(row.start,range.start),end:Math.min(row.end,range.end),precise:row.precise});
         const id=row.enabled?(row.choice==='auto'?row.autoId:row.choice):null;
         row.check.checked=!!id;row.check.disabled=busy || !row.candidates.length;
         row.card.dataset.selected=String(!!id);
@@ -88,15 +137,36 @@
           option.star.disabled=busy || starring.has(option.take.id);
           option.badge.textContent=selected?'已选':'选用';
         }
+      }
+      for(const group of groups){
+        const inside=range && group.end>range.start && group.start<range.end;
+        const selectedIds=[...new Set(group.members.filter(r=>r.enabled).map(r=>r.choice==='auto'?r.autoId:r.choice).filter(Boolean))];
+        const selected=selectedIds.length>0;
+        if(group.card){
+          group.card.hidden=!inside;group.card.dataset.selected=String(selected);
+          group.check.checked=selected;group.check.indeterminate=selected && group.members.some(r=>!r.enabled);
+          group.check.disabled=busy || !group.candidates.length;
+          group.count.textContent=`${group.candidates.length} 个可选版本${selectedIds.length>1?' · 已混选':''}`;
+          group.adjust.disabled=busy || !selected;group.adjust.textContent=selectedIds.length===1?'微调整段录音':'分段微调';
+          for(const option of group.options){
+            const covered=group.members.filter(r=>r.candidates.some(t=>t.id===option.take.id));
+            const chosen=covered.length && covered.every(r=>r.enabled && (r.choice==='auto'?r.autoId:r.choice)===option.take.id) && group.members.every(r=>covered.includes(r) || !r.enabled);
+            option.choose.disabled=busy;option.play.disabled=busy || !inside;
+            option.choose.setAttribute('aria-pressed',String(!!chosen));option.badge.textContent=chosen?'已选':'选用';
+            option.heading.textContent=`${option.take.starred?'★ ':''}${versionTitle(option.take)}`;
+            option.star.textContent=option.take.starred?'★':'☆';option.star.disabled=busy || starring.has(option.take.id);
+            option.star.setAttribute('aria-pressed',String(!!option.take.starred));
+            option.star.setAttribute('aria-label',`${option.take.starred?'取消标星':'标星'} ${versionTitle(option.take)}`);
+          }
+        }
         if(!inside)continue;
-        const source=row.candidates.find(take=>take.id===id);
-        const bar=element('button','');bar.type='button';bar.style.flex=String(Math.min(row.end,range.end)-Math.max(row.start,range.start));bar.className=id?'selected':'';
-        bar.title=`${title({start:Math.max(row.start,range.start),end:Math.min(row.end,range.end)})} · ${source?.label || '空白'} · 点击定位`;
+        const bar=element('button','');bar.type='button';bar.style.flex=String(Math.min(group.end,range.end)-Math.max(group.start,range.start));bar.className=selected?'selected':'';
+        bar.title=`${group.label?group.label+' · ':''}${title({start:Math.max(group.start,range.start),end:Math.min(group.end,range.end)})} · ${selectedIds.length===1?group.candidates.find(t=>t.id===selectedIds[0])?.label || '人声录音':selected?'多个片段':'空白'} · 点击定位`;
         bar.setAttribute('aria-label',`定位到 ${bar.title.replace(' · 点击定位','')}`);
         bar.onclick=()=>{
-          const list=$('assemblyEditorList'),reduced=env.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-          list.scrollTo({top:Math.max(0,row.card.offsetTop-8),behavior:reduced?'instant':'smooth'});
-          if(!reduced)row.card.animate?.([{outline:'2px solid #b3eedb',outlineOffset:'3px'},{outline:'2px solid transparent',outlineOffset:'3px'}],{duration:1800});
+          const card=group.card || group.members[0].card,list=$('assemblyEditorList'),reduced=env.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          list.scrollTo({top:Math.max(0,card.offsetTop-8),behavior:reduced?'instant':'smooth'});
+          if(!reduced)card.animate?.([{outline:'2px solid #b3eedb',outlineOffset:'3px'},{outline:'2px solid transparent',outlineOffset:'3px'}],{duration:1800});
         };
         $('assemblyEditorTimeline').append(bar);
       }
@@ -106,7 +176,7 @@
       $('assemblyPrepareMusic').hidden=!onPrepareMusic;$('assemblyPrepareMusic').disabled=busy || !!error;
       for(const id of ['assemblyPreview','assemblyDownload'])$(id).disabled=busy || covered<=0 || !!error || needsMusic;
       $('assemblyCancelRender').hidden=!busy;
-      const auditionSelected=audition && audition.row.enabled && (audition.row.choice==='auto'?audition.row.autoId:audition.row.choice)===audition.id;
+      const auditionSelected=audition && (audition.row.members || [audition.row]).every(r=>!r.candidates.some(t=>t.id===audition.id)?!r.enabled:r.enabled && (r.choice==='auto'?r.autoId:r.choice)===audition.id);
       $('assemblyUseAudition').hidden=!audition;
       $('assemblyUseAudition').disabled=busy || !!auditionSelected;
       $('assemblyUseAudition').textContent=auditionSelected?'已选用':'选用试听版本';
@@ -118,14 +188,26 @@
     function chooseCandidate(row,id){
       if(busy)return;
       const keepAudio=audition?.row===row && audition.id===id && url;
-      row.choice=id;row.enabled=true;
+      for(const part of row.members || [row]){part.enabled=part.candidates.some(t=>t.id===id);if(part.enabled)part.choice=id;}
       if(!keepAudio){changed();return;}
       revision++;onChange(choices(rows));update();
       $('assemblyEditorMessage').textContent='已选用试听版本；当前试听继续播放，完整拼接与导出将使用此选择。';
     }
     $('assemblyUseAudition').onclick=()=>{if(audition)chooseCandidate(audition.row,audition.id);};
+    async function toggleStar(take){
+      if(busy || !onStar || starring.has(take.id))return;
+      const current=takes,value=!take.starred;starring.add(take.id);update();
+      try{
+        await onStar(take.id,value);
+        if(current!==takes || !isOpen())return;
+        for(const candidate of takes)if(candidate.id===take.id)candidate.starred=value;
+      }catch(error){if(current===takes && isOpen())$('assemblyEditorMessage').textContent=error.message || '星标保存失败，请重试。';}
+      finally{starring.delete(take.id);if(current===takes && isOpen())update();}
+    }
     function draw(){
       $('assemblyEditorList').replaceChildren();
+      for(const group of groups)for(const row of group.members)row.precise=group.members.length>1;
+      const atomicCards=new Map();
       for(const row of rows){
         const card=element('article',undefined,'assembly-row'),head=element('div',undefined,'assembly-row-head');
         row.card=card;const label=element('label',undefined,'check');row.check=element('input');row.check.type='checkbox';row.check.setAttribute('aria-label',`导出 ${title(row)} 的人声`);
@@ -142,23 +224,45 @@
           choose.onclick=()=>chooseCandidate(row,take.id);
           play.onclick=()=>render('preview',row,take.id);
           const star=element('button','☆','compact assembly-star');star.hidden=!onStar;
-          star.onclick=async()=>{
-            if(busy || !onStar || starring.has(take.id))return;
-            const current=takes,value=!take.starred;starring.add(take.id);update();
-            try{
-              await onStar(take.id,value);
-              if(current!==takes || !isOpen())return;
-              for(const part of rows)for(const option of part.options)if(option.take.id===take.id)option.take.starred=value;
-            }catch(error){if(current===takes && isOpen())$('assemblyEditorMessage').textContent=error.message || '星标保存失败，请重试。';}
-            finally{starring.delete(take.id);if(current===takes && isOpen())update();}
-          };
+          star.onclick=()=>toggleStar(take);
           item.append(choose,play,star);candidates.append(item);row.options.push({take,choose,play,badge,heading,star});
         }
         const actions=element('div',undefined,'assembly-row-actions');row.actions=actions;row.summary=element('small');row.adjust=element('button','微调此段','assembly-adjust-button');
         row.adjust.title='微调当前区间，或统一调整此录音的所有已选区间';row.adjust.setAttribute('aria-haspopup','dialog');
         row.adjust.onclick=()=>openAdjustment(row);head.append(row.adjust);actions.append(row.summary);
-        card.append(head,candidates,actions);$('assemblyEditorList').append(card);
+        card.append(head,candidates,actions);atomicCards.set(row,card);
         row.check.onchange=()=>{if(busy)return;row.enabled=row.check.checked;if(row.enabled && row.choice==='auto' && !row.autoId)row.choice=row.candidates[0]?.id || 'auto';changed();};
+      }
+      for(const group of groups){
+        if(group.members.length===1){$('assemblyEditorList').append(atomicCards.get(group.members[0]));continue;}
+        const card=element('article',undefined,'assembly-row assembly-group'),head=element('div',undefined,'assembly-row-head');
+        group.card=card;const label=element('label',undefined,'check');group.check=element('input');group.check.type='checkbox';
+        group.check.setAttribute('aria-label',`导出 ${group.label || title(group)} 的人声`);
+        label.append(group.check,element('span',`${group.label?group.label+' · ':''}${title(group)}`));group.count=element('small');head.append(label,group.count);
+        const candidates=element('div',undefined,'assembly-candidates');group.options=[];
+        for(const take of group.candidates){
+          const item=element('div',undefined,'assembly-candidate'),choose=element('button',undefined,'assembly-choice');
+          const heading=element('span','','assembly-choice-title'),badge=element('span','','assembly-choice-badge');
+          const coverage=group.members.filter(r=>r.candidates.some(t=>t.id===take.id)).reduce((sum,r)=>sum+r.end-r.start,0);
+          choose.append(heading,element('span',`原片段 ${title(take)} · ${pitchLabel(take)}${coverage<group.end-group.start-0.001?` · 覆盖 ${coverage.toFixed(1)} 秒，其余人声留空`:''}`,'assembly-choice-meta'),badge);
+          choose.onclick=()=>chooseCandidate(group,take.id);
+          const play=element('button','▷ 试听','compact');play.setAttribute('aria-label',`试听 ${versionTitle(take)} 在 ${title(group)} 的部分`);play.onclick=()=>render('preview',group,take.id);
+          const star=element('button','☆','compact assembly-star');star.hidden=!onStar;star.setAttribute('aria-label',`标星 ${versionTitle(take)}`);star.onclick=()=>toggleStar(take);
+          item.append(choose,play,star);candidates.append(item);group.options.push({take,choose,play,heading,badge,star});
+        }
+        const details=element('details',undefined,'assembly-precise');
+        details.append(element('summary','精确选段与微调'),element('p','保留真实录音边界。可单独选用交叠部分、调整音量与对齐；展开前的选择也完整保留。','hint'));
+        for(const row of group.members)details.append(atomicCards.get(row));
+        group.check.onchange=()=>{if(busy)return;for(const row of group.members){row.enabled=group.check.checked && !!row.candidates.length;if(row.enabled && !row.autoId && row.choice==='auto')row.choice=row.candidates[0].id;}changed();};
+        group.adjust=element('button','微调整段录音','assembly-adjust-button');group.adjust.setAttribute('aria-haspopup','dialog');
+        group.adjust.onclick=()=>{
+          if(busy)return;
+          const selected=group.members.filter(r=>r.enabled && (r.choice==='auto'?r.autoId:r.choice));
+          const ids=[...new Set(selected.map(r=>r.choice==='auto'?r.autoId:r.choice))];
+          if(ids.length===1){openAdjustment(selected[0]);$('assemblyLocalScope').value='take';adjustmentFields();update();$('assemblyEditorMessage').textContent='正在统一微调此录音的所有已选区间；其他录音版本保持不变。';}
+          else{details.open=true;selected[0]?.adjust.focus();}
+        };
+        head.append(group.adjust);card.append(head,candidates,details);$('assemblyEditorList').append(card);
       }
       update();
     }
@@ -170,7 +274,7 @@
       const bounds=sourceRows?{start:sourceRows[0].start,end:sourceRows.at(-1).end}:row;
       const origin=bounds?Math.max(bounds.start-(context?2:0),range.start):range.start,end=bounds?Math.min(bounds.end+(context?2:0),range.end):range.end;
       if(end<=origin)return;
-      const selected=auditionId?[{...selection(row,auditionId),start:origin,end}]:rangeSelection(context?rows:sourceRows || (row?[row]:rows),duration,origin,end),length=end-origin;
+      const selected=auditionId?candidateSelection(row,auditionId,origin,end):rangeSelection(context?rows:sourceRows || (row?[row]:rows),duration,origin,end),length=end-origin;
       try{env.EchoAudioExport.selectedPitch(env.EchoAudioExport.selectionPlan(takes,duration,selected).segments);}
       catch(error){$('assemblyEditorMessage').textContent=error.message;return;}
       if(!selected.some(part=>part.takeId)){$('assemblyEditorMessage').textContent='此范围内没有选中的人声，请先选择录音片段。';return;}
@@ -195,13 +299,14 @@
     function open(options){
       closeAdjustment();activity=options.activity==='speech'?'speech':'sing';takes=options.takes;duration=options.duration;
       versionNumbers=new Map();
-      const groups=new Map();
-      for(const take of takes){if(!groups.has(take.cueKey))groups.set(take.cueKey,[]);groups.get(take.cueKey).push(take);}
-      for(const [key,group] of groups){
+      const versionGroups=new Map();
+      for(const take of takes){if(!versionGroups.has(take.cueKey))versionGroups.set(take.cueKey,[]);versionGroups.get(take.cueKey).push(take);}
+      for(const [key,group] of versionGroups){
         const versions=recordingSelection().versions(group,key);
         versions.forEach((take,index)=>versionNumbers.set(take.id,{number:index+1,latest:index===versions.length-1}));
       }
       rows=buildRows(takes,duration,options.choices,env.EchoAudioExport);
+      groups=groupRows(rows,takes,options.cues);
       $('assemblyWholeOption').textContent=activity==='sing'?'整首歌曲':'整段视频';
       $('assemblyMixedOption').textContent=activity==='sing'?'人声＋伴奏':'人声＋背景音';
       const videoId=options.videoId ?? takes[0]?.videoId ?? '';
@@ -315,6 +420,6 @@
     $('assemblyCancelRender').onclick=()=>{revision++;busy=false;clearAudio();update();$('assemblyEditorMessage').textContent='已取消生成，选择仍保留。';};
     return {open,close,isOpen,escape(){if(editing)closeAdjustment();else close();}};
   }
-  const api={buildRows,selections,rangeSelection,choices,preview,attach};
+  const api={buildRows,groupRows,candidateSelection,selections,rangeSelection,choices,preview,attach};
   if(typeof module!=='undefined')module.exports=api;else root.EchoAssembly=api;
 })(globalThis);
