@@ -9,6 +9,7 @@ import json
 import math
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import wave
 
 from server import Jobs, stop_process, probe_device
 from models import ModelManager, DEFAULT_MODEL, BANDIT_MODEL
+from ports import PORTS
 
 
 def check_launcher():
@@ -35,8 +37,11 @@ def check_launcher():
                 deadline = time.monotonic() + 300
                 while time.monotonic() < deadline and process.poll() is None:
                     # Do not mistake an already running service for this process.
-                    if "Echo 伴奏服务已启动" in log.read_text(errors="replace"):
-                        request = urllib.request.Request("http://127.0.0.1:8765/health",
+                    started = re.search(r"Echo 伴奏服务已启动：http://127\.0\.0\.1:(\d+)", log.read_text(errors="replace"))
+                    if started:
+                        port = int(started[1])
+                        assert port in PORTS
+                        request = urllib.request.Request(f"http://127.0.0.1:{port}/health",
                                                          headers={"X-Echo-Client": "echo-english"})
                         try:
                             with urllib.request.urlopen(request, timeout=2) as response:
@@ -63,7 +68,7 @@ def check_launcher():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--launcher", action="store_true", help="Also test the POSIX root launcher; port 8765 must be free")
+    parser.add_argument("--launcher", action="store_true", help="Also test the POSIX root launcher; stop existing Echo services first; automatically selected port is tested")
     parser.add_argument("--device", choices=("cpu", "cuda", "mps", "auto"), default="cpu")
     parser.add_argument("--model", choices=(DEFAULT_MODEL, BANDIT_MODEL), default=DEFAULT_MODEL)
     parser.add_argument("--quality", choices=("standard", "lossless"), default="standard")

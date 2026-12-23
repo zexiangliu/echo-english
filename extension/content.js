@@ -560,7 +560,7 @@
     if(serviceState==='online' && serviceMaxSeconds>=600 && serviceAccelerator.device){
       const banditCPU=modelPreferences[activity]===EchoModels.BANDIT_MODEL && serviceAccelerator.device==='mps';
       $('karaokeService').textContent='伴奏服务 · 已连接'+(banditCPU?' · CPU（BandIt）':['cuda','mps'].includes(serviceAccelerator.device)?' · GPU 加速':' · CPU');
-      $('karaokeService').title=banditCPU?'BandIt 在 Mac 上暂用 CPU。':[serviceAccelerator.deviceName,serviceAccelerator.deviceNote].filter(Boolean).join(' · ');
+      $('karaokeService').title=banditCPU?'BandIt 在 Mac 上暂用 CPU。':[serviceAccelerator.port?`127.0.0.1:${serviceAccelerator.port}`:'',serviceAccelerator.deviceName,serviceAccelerator.deviceNote].filter(Boolean).join(' · ');
     }
     const selectedModel=models.model(modelPreferences[activity]);
     $('backingModelHint').textContent=modelPreferences[activity]===EchoModels.BANDIT_MODEL
@@ -1326,7 +1326,7 @@
         serviceState='online';serviceLossless=result.losslessBackings===true;serviceAccelerator=result;serviceMaxSeconds=Number.isFinite(result.maxSeconds)?result.maxSeconds:300;
         $('karaokeService').textContent=serviceMaxSeconds<600?'伴奏服务 · 已连接旧版，请重启服务以支持 10 分钟':'伴奏服务 · 已连接';
         if(serviceMaxSeconds>=600 && result.device)$('karaokeService').textContent+=['cuda','mps'].includes(result.device)?' · GPU 加速':' · CPU';
-        $('karaokeService').title=[result.deviceName,result.deviceNote].filter(Boolean).join(' · ');
+        $('karaokeService').title=[result.port?`127.0.0.1:${result.port}`:'',result.deviceName,result.deviceNote].filter(Boolean).join(' · ');
         $('karaokeHelp').open=serviceMaxSeconds<600;
         modelManagement=result.modelManagement===true;
         if(modelManagement)await models.refresh().catch(()=>{});

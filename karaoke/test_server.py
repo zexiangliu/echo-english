@@ -1,5 +1,4 @@
 import http.client
-import errno
 import io
 import json
 import subprocess
@@ -32,14 +31,14 @@ class Tests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
 
-    def test_occupied_port_explains_how_to_restart_the_service(self):
+    def test_all_occupied_ports_explain_the_bounded_range(self):
         output = io.StringIO()
         with patch.object(sys, "argv", ["server.py", "--cache", self.temp.name, "--device", "cpu"]), \
-                patch("server.ThreadingHTTPServer", side_effect=OSError(errno.EADDRINUSE, "busy")), \
+                patch("server.find_running_service", return_value=None), \
+                patch("server.bind_server", side_effect=RuntimeError("本机端口 8765–8774 均被占用")), \
                 redirect_stderr(output):
             self.assertEqual(main(), 1)
-        self.assertIn("Ctrl+C", output.getvalue())
-        self.assertIn("./start-karaoke.sh", output.getvalue())
+        self.assertIn("8765–8774", output.getvalue())
 
     def test_progress_parses_model_work_and_not_weight_downloads(self):
         self.assertEqual(separation_progress("100%|weights| 80.2M/80.2M [00:01<00:00, 61.5MB/s]"), (None, None))

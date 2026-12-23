@@ -53,6 +53,45 @@
     }
     return result;
   }
-  const api={request};
+  const ports=Object.freeze(Array.from({length:10},(_,i)=>8765+i));
+  function createClient({fetcher=fetch,probeTimeout=700,now=()=>Date.now()}={}) {
+    let endpoint=null,verifiedAt=0,pending=null;
+    async function probe(port){
+      try{
+        const response=await fetcher(`http://127.0.0.1:${port}/health`,{method:'GET',headers:{'X-Echo-Client':'echo-english'},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(probeTimeout)});
+        if(!response.ok)return null;
+        const data=await response.json();
+        return data?.service==='echo-karaoke' && data.version===1?`http://127.0.0.1:${port}`:null;
+      }catch{return null;}
+    }
+    async function discover(force=false){
+      if(endpoint && !force && now()-verifiedAt<5000)return endpoint;
+      if(pending)return pending;
+      pending=(async()=>{
+        if(endpoint){const alive=await probe(Number(new URL(endpoint).port));if(alive){verifiedAt=now();return alive;}}
+        endpoint=null;
+        const found=await Promise.all(ports.map(probe));
+        endpoint=found.find(Boolean) || null;verifiedAt=now();
+        if(!endpoint)throw Error('未找到本机 Echo 伴奏服务，请运行根目录启动脚本后重新检测。');
+        return endpoint;
+      })();
+      try{return await pending;}finally{pending=null;}
+    }
+    return {async request(message,sender){
+      let used;
+      const value=await request(message,sender,async(url,options)=>{
+        // request() validates the sender, action and range before discovery.
+        used=await discover(message.action==='health');
+        try{return await fetcher(used+url.slice(base.length),options);}
+        catch(error){if(endpoint===used)endpoint=null;throw error;}
+      });
+      if(message.action==='health'){
+        if(value?.service!=='echo-karaoke' || value.version!==1){endpoint=null;throw Error('本机服务不匹配，请重新检测。');}
+        return {...value,port:Number(new URL(used).port)};
+      }
+      return value;
+    }};
+  }
+  const api={request,createClient,ports};
   if(typeof module!=='undefined')module.exports=api;else root.EchoKaraokeRelay=api;
 })(globalThis);

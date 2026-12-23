@@ -1,6 +1,5 @@
 """Loopback-only vocal separation worker. Run with the project's Python venv."""
 import argparse
-import errno
 import hashlib
 import importlib.util
 import json
@@ -19,7 +18,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from models import ModelManager, DEFAULT_MODEL, BANDIT_MODEL, model_id, INSTALL_STATES, InstallCancelled
 
-PORT = 8765
+from ports import PORTS, find_running_service, bind_server
+
+PORT = PORTS[0]
 MAX_SECONDS = 600
 MAX_JOBS = 8
 AUDIO_CHUNK_BYTES = 1024 * 1024
@@ -435,7 +436,7 @@ def handler(jobs):
                 return
             if self.path == "/health":
                 return self.reply(200, dict(service="echo-karaoke", version=1,
-                                           maxSeconds=MAX_SECONDS, modelManagement=jobs.models is not None, losslessBackings=True, originalAudio=True, **jobs.accelerator))
+                                           port=self.server.server_port, maxSeconds=MAX_SECONDS, modelManagement=jobs.models is not None, losslessBackings=True, originalAudio=True, **jobs.accelerator))
             if self.path == "/models" and jobs.models:
                 with jobs.lock:
                     result = jobs.models.catalog()
@@ -539,33 +540,44 @@ def main():
     parser.add_argument("--cache", type=Path, default=Path(__file__).resolve().parent.parent / ".cache" / "karaoke")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto",
                         help="auto: use CUDA / Apple MPS when available, otherwise CPU; explicit GPU: no fallback")
+    parser.add_argument("--port", type=int, choices=PORTS, default=PORT,
+                        help="preferred loopback port; automatically falls back within 8765–8774")
     args = parser.parse_args()
-    args.cache.mkdir(parents=True, exist_ok=True)
+    existing = find_running_service()
+    if existing is not None:
+        print(f"Echo 伴奏服务已在运行：http://127.0.0.1:{existing}，无需重复启动。", flush=True)
+        print("可关闭本次终端，直接使用插件；刚更新服务代码时，请先在原终端按 Ctrl+C 停止旧服务，再重新启动。", flush=True)
+        return 0
     try:
-        accelerator = probe_device(args.device)
+        # Reserve a free port before loading models or touching cached jobs.
+        server = bind_server(BaseHTTPRequestHandler, args.port)
     except RuntimeError as error:
         print(str(error), file=sys.stderr)
         return 1
-    models = ModelManager(Path(__file__).resolve().parent.parent)
-    jobs = Jobs(args.cache, accelerator=accelerator, allow_cpu_fallback=args.device == "auto", models=models)
+    jobs = None
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), handler(jobs))
-    except OSError as error:
-        if error.errno != errno.EADDRINUSE:
-            raise
-        print(f"端口 {PORT} 已被占用。请在旧终端按 Ctrl+C，再运行 ./start-karaoke.sh（Windows：start-karaoke.ps1）。", file=sys.stderr)
-        return 1
-    print(f"Echo 伴奏服务已启动：http://127.0.0.1:{PORT}（Ctrl+C 停止）", flush=True)
-    print(f"分离设备：{accelerator['deviceName']}（{accelerator['device']}）", flush=True)
-    if accelerator.get("deviceNote"):
-        print(accelerator["deviceNote"], flush=True)
-    try:
+        args.cache.mkdir(parents=True, exist_ok=True)
+        accelerator = probe_device(args.device)
+        models = ModelManager(Path(__file__).resolve().parent.parent)
+        jobs = Jobs(args.cache, accelerator=accelerator, allow_cpu_fallback=args.device == "auto", models=models)
+        server.RequestHandlerClass = handler(jobs)
+        if server.server_port != args.port:
+            print(f"端口 {args.port} 被其他程序占用，已自动改用 {server.server_port}；更新后的扩展会自动连接。", flush=True)
+        print(f"Echo 伴奏服务已启动：http://127.0.0.1:{server.server_port}（Ctrl+C 停止）", flush=True)
+        print(f"分离设备：{accelerator['deviceName']}（{accelerator['device']}）", flush=True)
+        if accelerator.get("deviceNote"):
+            print(accelerator["deviceNote"], flush=True)
         server.serve_forever()
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
-        jobs.close()
+        if jobs is not None:
+            jobs.close()
+    return 0
 
 
 if __name__ == "__main__":

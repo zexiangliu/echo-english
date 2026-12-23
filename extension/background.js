@@ -7,9 +7,10 @@ chrome.action.onClicked.addListener(async (tab) => {
 importScripts('dictionary.js');
 importScripts('karaoke-relay.js');
 const dictionaryCache = new Map();
+const karaokeClient = EchoKaraokeRelay.createClient();
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message.type === 'echo-karaoke') {
-    EchoKaraokeRelay.request(message,sender).then(reply,error=>reply({error:error.message}));
+    karaokeClient.request(message,sender).then(reply,error=>reply({error:error.message}));
     return true;
   }
   if (message.type !== 'echo-dictionary') return;
