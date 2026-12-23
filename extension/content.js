@@ -982,7 +982,7 @@
   function renderSoundEffects(){
     const editable=canEditSound();
     $('vocalReverb').value=vocalReverb.reverb;
-    $('takeReverbSettings').textContent=vocalReverb.reverb==='off'?'本视频混响 · 关闭 · 调整全局':`本视频混响 · ${vocalReverb.reverb==='ktv'?'KTV':'剧场'} ${Math.round(vocalReverb.amount*100)}% · 调整全局`;
+    $('takeReverbSettings').textContent=vocalReverb.reverb==='off'?'本视频混响 · 关闭 · 调整全局':`本视频混响 · ${({studio:'录音棚',ktv:'KTV',theatre:'剧场'})[vocalReverb.reverb]} ${Math.round(vocalReverb.amount*100)}% · 调整全局`;
     $('takeReverbSettings').disabled=!editable;
     $('vocalReverbAmount').value=vocalReverb.amount;
     $('vocalReverbValue').textContent=`${Math.round(vocalReverb.amount*100)}%`;

@@ -1,5 +1,5 @@
 (function(root) {
-  const presets = {ktv: {seconds: 1.2, preDelay: 0.018}, theatre: {seconds: 2.6, preDelay: 0.035}};
+  const presets = {studio: {seconds: 1.5, preDelay: 0.028}, ktv: {seconds: 1.2, preDelay: 0.018}, theatre: {seconds: 2.6, preDelay: 0.035}};
 
   function normalize(value = {}) {
     const number = (input, fallback) => Number.isFinite(Number(input)) ? Number(input) : fallback;
@@ -38,9 +38,20 @@
     for (let channel = 0; channel < 2; channel++) {
       const data = buffer.getChannelData(channel);
       let seed = 731 + channel * 151;
+      let low = 0, highLow = 0;
       for (let i = Math.round(preDelay * context.sampleRate); i < length; i++) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        data[i] = (seed / 2147483648 - 1) * Math.exp(-7 * i / length);
+        let noise = seed / 2147483648 - 1;
+        if (preset === 'studio') {
+          // Filter only the wet impulse; the direct vocal stays uncoloured.
+          // A darkening tail and a low cut avoid brittle sibilants and mud.
+          const cutoff = Math.min(context.sampleRate * 0.4, 6200 - 4400 * i / length);
+          low += (1 - Math.exp(-2 * Math.PI * cutoff / context.sampleRate)) * (noise - low);
+          highLow += (1 - Math.exp(-2 * Math.PI * Math.min(160,context.sampleRate*.1) / context.sampleRate)) * (low - highLow);
+          noise = low - highLow;
+        }
+        const onset = preset === 'studio' ? Math.min(1, (i / context.sampleRate - preDelay) / 0.012) : 1;
+        data[i] = noise * Math.max(0,onset) * Math.exp(-7 * i / length);
       }
     }
     impulseCache.set(context,{...cached,[preset]:buffer});
