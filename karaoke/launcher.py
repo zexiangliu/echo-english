@@ -40,8 +40,8 @@ def probe(port):
         return value
     except ConnectionRefusedError:
         return None
-    except (TimeoutError, http.client.HTTPException, ValueError):
-        return {'foreign': True}
+    except (TimeoutError, http.client.HTTPException, ValueError) as error:
+        return {'foreign': True, 'reason': type(error).__name__}
     except OSError:
         return None
     finally:
@@ -170,8 +170,9 @@ def start(root, args):
         # A concurrent launcher may have won while this one was probing ports.
         if is_running(state):
             raise RuntimeError('后台启动正在进行，请稍后查看 --status。')
-        if probe(port):
-            raise RuntimeError(f'后台端口 {port} 被占用；不会关闭其他程序。请显式选择 --port 8766，或使用默认前台模式自动避让。')
+        occupied = probe(port)
+        if occupied:
+            raise RuntimeError(f'后台端口 {port} 被占用或不可用（{occupied.get("reason", "已有 HTTP 服务")}）；不会关闭其他程序。请显式选择 --port 8766，或使用默认前台模式自动避让。')
         write_json(state / 'launch.json', {'port': port, 'cache': str(cache), 'device': device})
         key = state / 'control.key'
         # Safe to replace only while running.lock is free and start.lock is held.

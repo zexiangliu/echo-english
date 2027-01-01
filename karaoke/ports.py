@@ -2,9 +2,21 @@
 import errno
 import http.client
 import json
-from http.server import ThreadingHTTPServer
+import socket
+from http.server import ThreadingHTTPServer as BaseThreadingHTTPServer
 
 PORTS = tuple(range(8765, 8775))
+
+
+class ThreadingHTTPServer(BaseThreadingHTTPServer):
+    # Windows SO_REUSEADDR permits a second bind to an existing HTTP listener.
+    # Use exclusive ownership there; retain ordinary POSIX restart semantics.
+    allow_reuse_address = not hasattr(socket, 'SO_EXCLUSIVEADDRUSE')
+
+    def server_bind(self):
+        if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def find_running_service(ports=PORTS, timeout=0.3, instance=None):
@@ -34,8 +46,8 @@ def bind_server(request_handler, preferred=PORTS[0], strict=False):
         try:
             return ThreadingHTTPServer(("127.0.0.1", port), request_handler)
         except OSError as error:
-            if error.errno != errno.EADDRINUSE and getattr(error, "winerror", None) != 10048:
+            if error.errno not in (errno.EADDRINUSE, 10048, 10013) and getattr(error, "winerror", None) not in (10048, 10013):
                 raise
     if strict:
-        raise RuntimeError(f"后台固定端口 {preferred} 已被占用；请用 --port 显式选择端口。不会关闭其他程序。")
+        raise RuntimeError(f"后台固定端口 {preferred} 已被占用或不可用；请用 --port 显式选择端口。不会关闭其他程序。")
     raise RuntimeError(f"本机端口 {PORTS[0]}–{PORTS[-1]} 均被占用，请关闭不需要的服务后重试。不会自动停止其他程序。")

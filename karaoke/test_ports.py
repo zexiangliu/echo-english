@@ -42,7 +42,7 @@ class PortTests(unittest.TestCase):
             self.assertIsNone(find_running_service((8765,)))
 
     def test_bind_skips_busy_port_on_all_platforms_and_respects_preferred_port(self):
-        for error in (OSError(errno.EADDRINUSE, "busy"), OSError("windows busy")):
+        for error in (OSError(errno.EADDRINUSE, "busy"), OSError("windows busy"), PermissionError(10013, "windows exclusive bind")):
             if error.errno is None:
                 error.winerror = 10048
             server = Mock()
@@ -131,6 +131,10 @@ class PortTests(unittest.TestCase):
             echo = bind_server(handler(Mock(models=None, accelerator={})), preferred=other.server_port)
         self.addCleanup(echo.server_close)
         self.assertNotEqual(other.server_port, echo.server_port)
+        import socket
+        if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.assertFalse(echo.allow_reuse_address)
+            self.assertEqual(echo.socket.getsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE), 1)
         threads = []
         for server in (other, echo):
             thread = threading.Thread(target=server.serve_forever, daemon=True)

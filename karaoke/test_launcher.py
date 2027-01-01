@@ -181,6 +181,7 @@ class RealServiceTests(unittest.TestCase):
             port=None
             for candidate in range(8765,8775):
                 with socket.socket() as sock:
+                    if hasattr(socket,'SO_EXCLUSIVEADDRUSE'):sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
                     try:sock.bind(('127.0.0.1',candidate));port=candidate;break
                     except OSError:pass
             if port is None:self.skipTest('all extension ports busy')

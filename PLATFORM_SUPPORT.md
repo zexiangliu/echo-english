@@ -20,6 +20,7 @@ Intel Mac 的固定版本依据：[PyTorch 官方宣布从 2.3 起停止 macOS x
 `run.sh`（Linux / macOS）和 `run.ps1`（Windows PowerShell 5.1 / 7）提供说明菜单、一键安装与启动，以及可选的 `--background`、`--stop`、`--status`、`--logs`。旧启动脚本仍是兼容入口。依赖与 GPU 选择逻辑沿用原实现，不迁移用户数据，不安装系统服务或设置登录自启。
 
 - POSIX 后台使用独立会话，Windows 后台使用独立进程组和脱离控制台标志；子进程的标准输入关闭，输出写入项目日志。
+- Windows HTTP 监听使用 `SO_EXCLUSIVEADDRUSE`，避免 Python 默认地址复用让两个实例错误绑定同一端口；端口冲突和系统保留端口均不会终止其他应用。
 - Unix 使用文件锁，Windows 使用 `msvcrt` 字节锁核对实例存活，不凭旧 PID 文件判断，也不按进程名结束程序。
 - 后台停止仅发送到归属匹配、持有本机私密控制凭据的实例，等待服务清理任务和释放锁；Windows 不用强制 `taskkill`。
 - PowerShell 菜单脚本使用 UTF-8 BOM，兼容 Windows PowerShell 5.1 的中文读取；脚本显式启用 Python UTF-8，沿用 x64 Python 3.10–3.12 限制。
