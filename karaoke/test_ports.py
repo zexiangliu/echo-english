@@ -112,6 +112,16 @@ class PortTests(unittest.TestCase):
         listener.server_close.assert_called_once()
         jobs.assert_not_called()
 
+    def test_real_loopback_binding_never_requires_reverse_dns(self):
+        from http.server import BaseHTTPRequestHandler
+        with patch('socket.getfqdn', side_effect=AssertionError('loopback must not query DNS')):
+            listener = bind_server(BaseHTTPRequestHandler, preferred=0, strict=True)
+        try:
+            self.assertEqual(listener.server_name, '127.0.0.1')
+            self.assertGreater(listener.server_port, 0)
+        finally:
+            listener.server_close()
+
     def test_real_loopback_health_probe_distinguishes_other_program_from_echo(self):
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         import threading

@@ -146,15 +146,20 @@ class LauncherTests(unittest.TestCase):
         try:
             process=subprocess.Popen(['bash',str(self.root/'run.sh')],stdin=slave,stdout=slave,stderr=slave)
             os.close(slave);slave=None
-            os.write(master,b'0\n')
-            self.assertEqual(process.wait(timeout=5),0)
-            output=b''
-            while True:
-                try:
-                    chunk=os.read(master,4096)
+            import select
+            output=b'';sent=False;deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                readable,_,_=select.select([master],[],[],.1)
+                if readable:
+                    try:chunk=os.read(master,4096)
+                    except OSError:break
                     if not chunk:break
                     output+=chunk
-                except OSError:break
+                    if not sent and '请选择 [1]：'.encode('utf-8') in output:
+                        os.write(master,b'0\n');sent=True
+                elif process.poll() is not None:break
+            self.assertTrue(sent,'menu prompt did not appear')
+            self.assertEqual(process.wait(timeout=2),0)
             text=output.decode('utf-8',errors='replace')
             self.assertIn('前台启动',text);self.assertIn('后台启动',text);self.assertIn('查看最近日志',text)
             self.assertFalse((self.root/'.cache').exists());self.assertFalse((self.root/'.venv').exists())
@@ -165,7 +170,7 @@ class LauncherTests(unittest.TestCase):
 
 class RealServiceTests(unittest.TestCase):
     def test_private_stop_endpoint_and_health_do_not_expose_secret(self):
-        from http.server import ThreadingHTTPServer
+        from ports import ThreadingHTTPServer
         from server import handler
         server=ThreadingHTTPServer(('127.0.0.1',0),handler(Mock(models=None,accelerator={})))
         server.instance_id='test-instance';server.installation_id='test-installation';server.managed=True;server.control_key='private-test-control-key'

@@ -4,6 +4,7 @@ import http.client
 import json
 import socket
 from http.server import ThreadingHTTPServer as BaseThreadingHTTPServer
+from socketserver import TCPServer
 
 PORTS = tuple(range(8765, 8775))
 
@@ -16,7 +17,10 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
     def server_bind(self):
         if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        # This is a fixed loopback API, not a hostname-based web host. HTTPServer's
+        # reverse-DNS lookup can stall macOS startup on networks without PTR answers.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def find_running_service(ports=PORTS, timeout=0.3, instance=None):
