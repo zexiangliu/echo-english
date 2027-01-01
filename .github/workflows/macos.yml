@@ -46,9 +46,28 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Prepare FFmpeg and ffprobe
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            if [[ "$(uname -m)" == x86_64 ]]; then
+              # Homebrew can build the entire codec stack from source on Intel.
+              # Keep these CI-only binaries outside the extension and its npm tree.
+              tools="$RUNNER_TEMP/audio-tools"
+              npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund \
+                @ffmpeg-installer/darwin-x64@4.1.0 @ffprobe-installer/darwin-x64@5.1.0
+              mkdir -p "$tools/bin"
+              for tool in ffmpeg ffprobe; do
+                install -m 755 "$tools/node_modules/@$tool-installer/darwin-x64/$tool" "$tools/bin/$tool"
+              done
+              echo "$tools/bin" >> "$GITHUB_PATH"
+            else
+              brew install ffmpeg
+            fi
+          fi
       - name: Install native dependencies
         run: |
-          if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
+          ffmpeg -version
+          ffprobe -version
           python -m venv .venv
           .venv/bin/python -m pip install -r karaoke/requirements.txt
           .venv/bin/python -m pip check
