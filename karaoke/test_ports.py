@@ -60,6 +60,20 @@ class PortTests(unittest.TestCase):
                 bind_server("handler")
             self.assertEqual(factory.call_count, len(PORTS))
 
+    def test_strict_background_binding_never_falls_back(self):
+        with patch("ports.ThreadingHTTPServer", side_effect=OSError(errno.EADDRINUSE, "busy")) as factory:
+            with self.assertRaisesRegex(RuntimeError, "固定端口"):
+                bind_server("handler", 8765, strict=True)
+            self.assertEqual(factory.call_count, 1)
+
+    def test_identity_filter_rejects_another_installation_and_legacy_unidentified_service(self):
+        with patch("ports.http.client.HTTPConnection") as connection:
+            response = connection.return_value.getresponse.return_value
+            response.status = 200
+            for instance in (None, "foreign", "expected"):
+                response.read.return_value = json.dumps({"service":"echo-karaoke", "version":1, "instanceId":instance}).encode()
+                self.assertEqual(find_running_service((8765,), instance="expected"),8765 if instance=="expected" else None)
+
     def test_main_reuses_existing_service_before_loading_models_or_cache(self):
         output = io.StringIO()
         with patch.object(sys, "argv", ["server.py"]), patch("server.find_running_service", return_value=8767), \

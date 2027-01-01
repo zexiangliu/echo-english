@@ -9,24 +9,45 @@
 推荐安装并启动（在项目目录执行）：
 
 ```bash
-bash start-karaoke.sh
+bash run.sh
 ```
 
-首次运行会检查 Python 3.10–3.12、FFmpeg，创建 `.venv`，安装分离依赖，再启动服务。以后运行同一命令会复用环境。缺少 JS 运行时会下载经 SHA-256 校验的项目专用 Node.js 22 到 `.cache/node/`，不覆盖系统 Node。模型仍在首次生成时下载。下载中断或安装失败后可重新运行。
+直接运行会显示说明菜单，回车选前台启动；可选后台、停止、状态与日志。带参数运行不进入菜单。首次启动会检查 Python 3.10–3.12、FFmpeg，创建 `.venv`，安装分离依赖，再启动服务。以后运行同一命令会复用环境。缺少 JS 运行时会下载经 SHA-256 校验的项目专用 Node.js 22 到 `.cache/node/`，不覆盖系统 Node。模型仍在首次生成时下载。下载中断或安装失败后可重新运行。
 
-支持 Linux x86_64（系统组件自动安装使用 apt，可能要求 sudo 密码）；macOS Intel / Apple 芯片使用已有 Homebrew 安装缺少的系统组件，双架构安装与分离的持续验证见 [Mac CI](https://github.com/zexiangliu/echo-english/actions/workflows/macos.yml)。其他 Linux 发行版请自行安装缺少的 Python / FFmpeg。Windows 使用下方 PowerShell 入口；服务不是浏览器内自动安装。安装包可能占约 1–2 GB，需联网下载；服务启动后保持终端开启，Ctrl+C 停止。脚本可从任意目录调用其完整路径。
+支持 Linux x86_64（系统组件自动安装使用 apt，可能要求 sudo 密码）；macOS Intel / Apple 芯片使用已有 Homebrew 安装缺少的系统组件，双架构安装与分离的持续验证见 [Mac CI](https://github.com/zexiangliu/echo-english/actions/workflows/macos.yml)。其他 Linux 发行版请自行安装缺少的 Python / FFmpeg。Windows 使用下方 PowerShell 入口；服务不是浏览器内自动安装。安装包可能占约 1–2 GB，需联网下载；选择前台启动时保持终端开启，Ctrl+C 停止；后台就绪后可以关闭终端。脚本可从任意目录调用其完整路径。
 
 ### Windows x64
 
 先准备 x64 Python 3.10–3.12（含 pip 和 Python launcher）、FFmpeg（`ffmpeg` / `ffprobe` 加入 PATH）、Node.js 22+ 或 Deno。重新打开 PowerShell，在项目根目录运行：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start-karaoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
 脚本只为本次进程设置执行策略，创建 `.venv\Scripts\python.exe`、安装 CPU 依赖并启动。后续运行复用环境，不需要激活 venv；缺少系统组件时会提示，不自动安装系统组件。代码已适配，尚待 Windows 实机验证。
 
 不要复制其他机器的 `.venv` 或 `.cache/node`。macOS Apple 芯片应使用原生 arm64 Python；Intel Mac 自动选 torch / torchaudio 2.2.2，Apple 芯片用 2.6.0，Linux / Windows 用 2.5.1。详见 [跨平台验证与 agent 交接](../PLATFORM_SUPPORT.md)。
+
+### 可选后台运行与排错
+
+| 操作 | macOS / Linux | Windows PowerShell |
+| --- | --- | --- |
+| 说明菜单、一键安装启动 | `./run.sh` | `.\run.ps1` |
+| 直接后台启动 | `./run.sh --background` | `.\run.ps1 --background` |
+| 查看状态 | `./run.sh --status` | `.\run.ps1 --status` |
+| 最近 50 条后台日志 | `./run.sh --logs` | `.\run.ps1 --logs` |
+| 安全停止后台服务 | `./run.sh --stop` | `.\run.ps1 --stop` |
+| 指定本次设备 | `./run.sh --device cpu` | `.\run.ps1 --device cpu` |
+
+执行策略限制时，使用上方 `powershell -NoProfile -ExecutionPolicy Bypass -File` 前缀。非交互调用不会等待菜单输入，无参数会直接执行一键安装并前台启动。安装和启动共用原有平台依赖逻辑；已有兼容 CUDA wheel 不会被替换为 CPU wheel，不更新系统驱动。已知实例会在安装检查前复用，避免运行期间改动依赖。
+
+后台是当前用户的独立进程，不创建 systemd、launchd 或计划任务，不安装全局命令，也不启用登录自启或崩溃重启。注销、关机和进程崩溃后需要再次启动。普通启动不拉取 Git 或主动升级已安装且符合要求的依赖；代码升级若更改依赖要求，启动会按新要求补齐。正式服务更新前请先停止旧实例。
+
+后台使用固定端口（默认 8765），端口占用时通过 `--port 8766` 显式选择 `8765–8774` 内端口；前台继续自动避让。扩展不需要修改地址。`--cache` 沿用现有音频缓存参数；同项目后台实例运行期间如需换设备、端口或缓存，先停止再启动。`--stop` 会读取后台启动记录，不要求记住当时的参数，不停止其他项目或前台服务；前台服务仍在原终端按 Ctrl+C 停止。
+
+后台完整输出写入项目 `.cache/service/service.log`，启动失败会显示日志位置；大于 5 MiB 的旧日志在下次启动时保留为 `service.previous.log`。模型与分离任务的详情仍在原来的 `.cache/models/logs/` 和 `.cache/karaoke/<任务编号>/worker.log`。状态、日志和帮助操作不会安装依赖、初始化 GPU、下载模型或启动服务。
+
+原 `start-karaoke.sh` / `start-karaoke.ps1` 入口继续兼容上述参数。未变更 IndexedDB、字幕、录音版本、伴奏缓存或模型目录；无需搬迁现有数据。
 
 ### 手动安装（Linux）
 
@@ -58,33 +79,33 @@ Linux：
 
 ```bash
 .venv/bin/python -m pip install --upgrade --index-url https://download.pytorch.org/whl/cu121 torch==2.5.1 torchaudio==2.5.1
-bash start-karaoke.sh
+bash run.sh
 ```
 
 Windows PowerShell（代码适配，尚待实机验证）：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install --upgrade --index-url https://download.pytorch.org/whl/cu121 torch==2.5.1 torchaudio==2.5.1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start-karaoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
 CUDA 环境明显大于 CPU 版，建议至少预留 10 GB 磁盘空间。后续普通启动与依赖更新会保留兼容的 CUDA 安装，不改回 CPU。服务默认 `--device auto`：实际运行一个 CUDA 小运算确认可用后选择 GPU；不支持时使用 CPU。自动模式分离过程中遇到显存不足等 CUDA 运行错误，会释放子进程后仅重试一次 CPU，界面显示回退原因。模型、4 秒分段和缓存身份均保持一致，歌曲与电影背景音共用加速。
 
-终端显示设备名称；扩展的现有服务状态显示「GPU 加速」或「CPU」，生成进度显示实际使用的设备。需要排查时可指定 `bash start-karaoke.sh --device cpu`；`--device cuda` 则要求 GPU 可用，失败时报错，不静默回退。Windows 在上述启动命令末尾加同样参数。Apple 芯片 Mac 自动检测 MPS，详见下方 Apple GPU 说明；Intel Mac 保留 CPU。安装脚本支持系统 Bash 3.2，并检查 Python / venv 与当前终端架构一致，架构不一致时会提示重建环境。
+终端显示设备名称；扩展的现有服务状态显示「GPU 加速」或「CPU」，生成进度显示实际使用的设备。需要排查时可指定 `bash run.sh --device cpu`；`--device cuda` 则要求 GPU 可用，失败时报错，不静默回退。Windows 在上述启动命令末尾加同样参数。Apple 芯片 Mac 自动检测 MPS，详见下方 Apple GPU 说明；Intel Mac 保留 CPU。安装脚本支持系统 Bash 3.2，并检查 Python / venv 与当前终端架构一致，架构不一致时会提示重建环境。
 
 实际处理耗时取决于素材、模型、设备和是否需要首次下载。GPU 可加速分离，但不能保证所有歌曲或电影片段的处理速度；BandIt 的资源需求与设备支持见下方「模型管理」。
 
 ### Apple 芯片 Mac：MPS 加速
 
-重新运行一键启动脚本会将 Apple 芯片的 PyTorch / TorchAudio 自动更新到 2.6.0，以修复旧版 MPS 卷积维度限制；无需手动安装 CUDA。默认 `bash start-karaoke.sh` 在原生 arm64 环境探测 MPS，并实际运行一个 GPU 小运算；可用时服务状态显示「GPU 加速」，悬停显示 Apple GPU（MPS）。Intel / Rosetta 环境继续使用 CPU。
+重新运行一键启动脚本会将 Apple 芯片的 PyTorch / TorchAudio 自动更新到 2.6.0，以修复旧版 MPS 卷积维度限制；无需手动安装 CUDA。默认 `bash run.sh` 在原生 arm64 环境探测 MPS，并实际运行一个 GPU 小运算；可用时服务状态显示「GPU 加速」，悬停显示 Apple GPU（MPS）。Intel / Rosetta 环境继续使用 CPU。
 
 ```bash
 # 自动选择；GPU 算子不支持或内存不足时仅重试一次 CPU
-bash start-karaoke.sh
+bash run.sh
 # 严格使用 MPS；不可用或处理失败会报错，不静默回退
-bash start-karaoke.sh --device mps
+bash run.sh --device mps
 # 兼容性排查，或比较速度
-bash start-karaoke.sh --device cpu
+bash run.sh --device cpu
 ```
 
 歌曲伴奏和电影背景音共用这一条 Demucs 路径。Demucs 4.0.1 自带 MPS 处理：部分复数 / 频谱操作仍在 CPU 上执行，因此不能直接套用 NVIDIA 的加速倍数。参见 [官方发布说明](https://github.com/facebookresearch/demucs/blob/main/docs/release.md)。MPS 可用性依赖 Mac、系统及原生 PyTorch 环境；CI 只在实际有可用 MPS 时验证 GPU 推理。原生 Mac CI 已完成显式 MPS 的 20 秒合成音频分离：CPU 79.00 秒、MPS 35.21 秒（约 2.24×，含载入和写出，未发生整项 CPU 回退）。共享 CI 的单次结果不代表所有 Mac / 素材的速度或音质，长片段与 BandIt 尚未验证，复现命令见 [跨平台验证](../PLATFORM_SUPPORT.md#mps-验证范围)。
@@ -94,14 +115,14 @@ bash start-karaoke.sh --device cpu
 在项目根目录运行（与首次安装相同）：
 
 ```bash
-bash start-karaoke.sh
+bash run.sh
 ```
 
 Windows 每次使用与首次相同的 PowerShell 命令。macOS / Linux 已配置好环境时，也可使用 `bash karaoke/start.sh` 直接启动，跳过安装检查。
 
 保持启动成功的终端运行；Ctrl+C 停止服务。服务仅监听本机 `127.0.0.1`，不会监听局域网接口；优先使用 `8765`，被其他程序占用时自动在 `8765–8774` 内选择可用端口，扩展自动发现。重复运行脚本时，若已有 Echo 服务，会显示已有地址并退出新启动，原服务继续运行；可关闭这次重复启动的终端。
 
-可选：运行 `bash start-karaoke.sh --port 8768` 指定优先端口（限 `8765–8774`，占用时仍自动避让）。Windows 根目录 PowerShell 启动脚本同样转发 `--port 8768`。更新扩展后在 `chrome://extensions` 重新加载，再刷新 YouTube 页面；本版将回环地址权限覆盖到自动选择的本机端口。
+可选：运行 `bash run.sh --port 8768` 指定优先端口（限 `8765–8774`，占用时仍自动避让）。Windows 根目录 PowerShell 启动脚本同样转发 `--port 8768`。更新扩展后在 `chrome://extensions` 重新加载，再刷新 YouTube 页面；本版将回环地址权限覆盖到自动选择的本机端口。
 
 进入唱歌模式会自动检测服务；未连接时展开启动说明。启动服务后点击「重新检测」，连接成功会收起说明。检测本身不会下载模型或生成伴奏。
 
@@ -155,7 +176,7 @@ python3 -m unittest discover -s karaoke -p 'test_*.py'
 
 ## 点击生成没有进度
 
-伴奏服务必须运行在使用插件的同一台电脑上，仅在 `127.0.0.1:8765–8774` 中自动连接已识别的 Echo 服务。GitHub 只同步代码，不同步 Python 虚拟环境、模型缓存或运行中的服务。从另一台电脑拉取项目后，在项目根目录运行 `bash start-karaoke.sh`，Windows 使用上方 PowerShell 命令，安装依赖并启动服务。更新服务代码后，需在旧终端按 Ctrl+C，再重新启动服务；只刷新浏览器不会更新运行中的 Python 进程。
+伴奏服务必须运行在使用插件的同一台电脑上，仅在 `127.0.0.1:8765–8774` 中自动连接已识别的 Echo 服务。GitHub 只同步代码，不同步 Python 虚拟环境、模型缓存或运行中的服务。从另一台电脑拉取项目后，在项目根目录运行 `bash run.sh`，Windows 使用上方 PowerShell 命令，安装依赖并启动服务。更新服务代码后，需在旧终端按 Ctrl+C，再重新启动服务；只刷新浏览器不会更新运行中的 Python 进程。
 
 生成失败原因会保留在生成按钮下方。超过 10 分钟的视频请改选「当前练习片段」。
 

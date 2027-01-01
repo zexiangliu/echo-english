@@ -1562,7 +1562,7 @@
       $('karaokeHelp').open=true;controls();status('请重启旧版伴奏服务。');return;
     }
     if(serviceState==='offline'){
-      karaokeIssue=`${name}尚未开始生成：本机服务未连接。请在项目根目录运行 bash start-karaoke.sh（Windows 使用 start-karaoke.ps1，详见本机服务安装说明），保持终端开启，再点击“重新检测”。`;
+      karaokeIssue=`${name}尚未开始生成：本机服务未连接。请在项目根目录运行 bash start-karaoke.sh（Windows 使用 start-karaoke.ps1，详见本机服务安装说明），按菜单启动（前台需保持终端），再点击“重新检测”。`;
       $('karaokeHelp').open=true;controls();status(karaokeIssue);
       $('karaokeNotice').scrollIntoView?.({block:'nearest'});return;
     }

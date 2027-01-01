@@ -6,11 +6,13 @@ on:
     paths:
       - 'karaoke/**'
       - 'start-karaoke*'
+      - 'run.sh'
       - '.github/workflows/macos.yml'
   pull_request:
     paths:
       - 'karaoke/**'
       - 'start-karaoke*'
+      - 'run.sh'
       - '.github/workflows/macos.yml'
   workflow_dispatch:
 
@@ -54,7 +56,7 @@ jobs:
       - name: Test extension, native Bash 3.2 installer and service
         run: |
           /bin/bash --version
-          /bin/bash -n start-karaoke.sh karaoke/setup-and-start.sh karaoke/start.sh
+          /bin/bash -n run.sh start-karaoke.sh karaoke/setup-and-start.sh karaoke/start.sh
           npm test
           .venv/bin/python -m unittest discover -s karaoke -p 'test_*.py'
       - name: Separate synthetic audio with the production CPU worker

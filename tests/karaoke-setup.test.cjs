@@ -42,6 +42,8 @@ fi
     const gpu=run();assert.equal(gpu.status,0,gpu.stderr);
     assert.match(fs.readFileSync(log,'utf8'),/install -r/);
     assert.doesNotMatch(fs.readFileSync(log,'utf8'),/download.pytorch.org\/whl\/cpu/);
+    const installOnly=spawnSync('/bin/bash',[path.join(dir,'karaoke/setup-and-start.sh')],{encoding:'utf8',env:{...process.env,PATH:path.join(dir,'bin')+':'+process.env.PATH,ECHO_SETUP_LOG:log,ECHO_INSTALL_ONLY:'1'}});
+    assert.equal(installOnly.status,0,installOnly.stderr);assert.doesNotMatch(installOnly.stdout,/started:/);assert.match(installOnly.stdout,/未启动服务/);
     fs.rmSync(log+'.cuda');
     // Simulate both Homebrew layouts with keg-only Python absent from PATH.
     const brew=path.join(dir,'Homebrew with spaces');

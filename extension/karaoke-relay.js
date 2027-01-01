@@ -36,7 +36,7 @@
       response=await fetcher(base+path,{method:body?'POST':'GET',body,
         headers:{'X-Echo-Client':'echo-english',...(chunked?{Range:`bytes=${message.offset}-${message.offset+1024*1024-1}`} :{}),...(body?{'Content-Type':'application/json'}:{})},
         credentials:'omit',redirect:'error',signal:AbortSignal.timeout(['audio','audio-chunk'].includes(action)?30000:10000)});
-    }catch{throw Error('无法连接本机伴奏服务，伴奏尚未开始生成。请在项目根目录运行 bash start-karaoke.sh（Windows 使用 start-karaoke.ps1，详见伴奏安装说明），保持终端开启，再点击“重新检测”。安装扩展不会自动安装本机服务。');}
+    }catch{throw Error('无法连接本机伴奏服务，伴奏尚未开始生成。请在项目根目录运行 bash start-karaoke.sh（Windows 使用 start-karaoke.ps1，详见伴奏安装说明），按菜单启动（前台需保持终端），再点击“重新检测”。安装扩展不会自动安装本机服务。');}
     if(!response.ok){if(action==='models' && response.status===404)throw Error('当前服务不支持模型管理。请在终端停止旧服务，重新运行根目录启动脚本，再刷新状态。');const data=await response.json();throw Error(/0–300 秒/.test(data.error || '')?'当前运行的是旧版伴奏服务。请在服务终端按 Ctrl+C，再运行 ./start-karaoke.sh（Windows 使用 start-karaoke.ps1），然后重新检测。':data.error || '伴奏服务请求失败。');}
     if(!['audio','audio-chunk'].includes(action))return await response.json();
     const limit=(chunked?1:24)*1024*1024;

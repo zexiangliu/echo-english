@@ -239,7 +239,7 @@
     <div class="library-body"><p class="hint">歌曲推荐 Demucs；电影配音可尝试 BandIt，保留音乐和音效。安装在本机服务所在电脑，可随时停止或重试。</p>
       <div id="modelConfirm" class="library-confirm" hidden><p id="modelConfirmText"></p><button id="modelConfirmYes" class="danger">删除权重</button> <button id="modelConfirmNo">取消</button></div>
       <div id="modelList"></div><p id="modelShared" class="hint"></p>
-    </div><div class="library-foot"><button id="refreshModels">刷新状态</button><p id="modelMessage" role="status" class="hint"></p><p id="modelStartup">本机服务未启动时，在项目目录运行 bash start-karaoke.sh；Windows 使用 start-karaoke.ps1，然后刷新状态。模型安装不会上传录音。</p></div>
+    </div><div class="library-foot"><button id="refreshModels">刷新状态</button><p id="modelMessage" role="status" class="hint"></p><p id="modelStartup">本机服务未启动时，在项目目录运行 bash run.sh；Windows 使用 run.ps1，按说明菜单启动后刷新状态。模型安装不会上传录音。</p></div>
   </dialog>
   <dialog id="libraryDialog" class="library-dialog" aria-labelledby="libraryTitle">
     <header><h2 id="libraryTitle">我的练习库</h2><button class="close" id="closeLibrary" aria-label="关闭练习库">×</button></header>
@@ -333,7 +333,7 @@
           <div class="service-tools">
           <details class="fold" id="karaokeHelp"><summary id="backingHelpTitle">首次使用：如何启用伴奏？</summary><div class="fold-content hint">
             <p>只需安装一个 Echo 扩展。提取伴奏和电影背景音共用这台电脑上的 Python、FFmpeg 和分离模型；普通配音、录音与回放无需这些组件。</p>
-            <p>① macOS / Linux：在项目目录运行 <code>bash start-karaoke.sh</code>。Windows：按下方说明准备组件，再运行 <code>powershell -NoProfile -ExecutionPolicy Bypass -File .\\start-karaoke.ps1</code>。以后使用同一命令启动。<br>② 保持终端开启，回到这里点击“重新检测”，再生成伴奏。首次下载模型及分离歌曲可能需要几分钟。</p>
+            <p>① macOS / Linux：在项目目录运行 <code>bash run.sh</code>。Windows：按下方说明准备组件，再运行 <code>powershell -NoProfile -ExecutionPolicy Bypass -File .\\run.ps1</code>。按菜单选择前台或后台启动。<br>② 前台需保持终端；后台就绪后可关闭终端。回到这里点击“重新检测”，再生成伴奏。首次下载模型及分离歌曲可能需要几分钟。</p>
             <p>Linux 与 macOS 已验证；Windows 已提供适配，尚待实机验证。macOS 缺少组件时需已有 Homebrew；Windows 需先准备 Python 3.10–3.12、FFmpeg 和 Node.js 22+ 或 Deno。</p>
             <a href="https://github.com/zexiangliu/echo-english/blob/master/karaoke/README.md" target="_blank" rel="noopener noreferrer">查看伴奏服务安装说明 ↗</a>
             <p>建议戴耳机录音。分离结果可能残留原唱或对白，也可能损失部分环境音。</p>

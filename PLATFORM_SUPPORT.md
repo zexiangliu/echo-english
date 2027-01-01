@@ -15,6 +15,17 @@ Windows ARM64 原生 Python 不在本次目标内。Apple 芯片使用原生 arm
 
 Intel Mac 的固定版本依据：[PyTorch 官方宣布从 2.3 起停止 macOS x86 构建](https://dev-discuss.pytorch.org/t/pytorch-macos-x86-builds-deprecation-starting-january-2024/1690)。版本由 `requirements.txt` 的环境标记自动选择。显式安装 SoundFile，作为 TorchAudio 无法加载 FFmpeg 共享库时的 WAV 读写后备；参见 [TorchAudio 后端文档](https://docs.pytorch.org/audio/2.5.0/torchaudio.html) 和 [SoundFile 安装说明](https://python-soundfile.readthedocs.io/en/latest/#installation)。
 
+## 轻量启动器的新增验证范围
+
+`run.sh`（Linux / macOS）和 `run.ps1`（Windows PowerShell 5.1 / 7）提供说明菜单、一键安装与启动，以及可选的 `--background`、`--stop`、`--status`、`--logs`。旧启动脚本仍是兼容入口。依赖与 GPU 选择逻辑沿用原实现，不迁移用户数据，不安装系统服务或设置登录自启。
+
+- POSIX 后台使用独立会话，Windows 后台使用独立进程组和脱离控制台标志；子进程的标准输入关闭，输出写入项目日志。
+- Unix 使用文件锁，Windows 使用 `msvcrt` 字节锁核对实例存活，不凭旧 PID 文件判断，也不按进程名结束程序。
+- 后台停止仅发送到归属匹配、持有本机私密控制凭据的实例，等待服务清理任务和释放锁；Windows 不用强制 `taskkill`。
+- PowerShell 菜单脚本使用 UTF-8 BOM，兼容 Windows PowerShell 5.1 的中文读取；脚本显式启用 Python UTF-8，沿用 x64 Python 3.10–3.12 限制。
+- 本轮 Linux 隔离测试实际验证后台脱离父进程、重复启动复用、HTTP 就绪、安全停止和数据保留；macOS / Windows 新后台生命周期需各自在原生 CI 和实机完成确认，不能用模拟平台参数代替。
+- CI 核心矩阵包含 Linux、macOS Intel / Apple 芯片、Windows，并运行无依赖下载的启动器测试；这表示已安排原生检查，结果以该次 Actions 运行状态为准。真实关闭终端、注销、设备音质和首次系统组件安装仍需人工验收。
+
 ## macOS 持续验证
 
 [macOS compatibility 工作流](https://github.com/zexiangliu/echo-english/actions/workflows/macos.yml) 在 `macos-15`（arm64）和 `macos-15-intel` 上分别运行 Python 3.12。每次推送 / PR 会实际安装对应依赖，使用系统 `/bin/bash` 验证安装脚本、执行 npm / Python 测试，并通过正式 Demucs CPU worker 分离两秒合成音频、检查输出与 MP3 编码，再从根目录入口启动服务、核验健康状态并停止。双架构原生验证已通过（[含根目录启动检查的验证记录](https://github.com/zexiangliu/echo-english/actions/runs/44035319570)）：两者均通过 185 个前端测试（1 个 Windows 专用检查跳过）、20 个 Python 测试，以及 CPU 短音频分离、MP3 编码和根目录入口启动 / 停止。后续运行结果以工作流页面为准；自动化不包含真实麦克风、蓝牙耳机或实际 YouTube 字幕验收。

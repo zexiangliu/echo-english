@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import hmac
 import signal
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from models import ModelManager, DEFAULT_MODEL, BANDIT_MODEL, model_id, INSTALL_STATES, InstallCancelled
 
 from ports import PORTS, find_running_service, bind_server
+from service_state import identity, write_json, InstanceLock
 
 PORT = PORTS[0]
 MAX_SECONDS = 600
@@ -436,7 +438,7 @@ def handler(jobs):
                 return
             if self.path == "/health":
                 return self.reply(200, dict(service="echo-karaoke", version=1,
-                                           port=self.server.server_port, maxSeconds=MAX_SECONDS, modelManagement=jobs.models is not None, losslessBackings=True, originalAudio=True, **jobs.accelerator))
+                                           port=self.server.server_port, ready=True, instanceId=getattr(self.server, "instance_id", None), installationId=getattr(self.server, "installation_id", None), managed=getattr(self.server, "managed", False), maxSeconds=MAX_SECONDS, modelManagement=jobs.models is not None, losslessBackings=True, originalAudio=True, **jobs.accelerator))
             if self.path == "/models" and jobs.models:
                 with jobs.lock:
                     result = jobs.models.catalog()
@@ -503,6 +505,14 @@ def handler(jobs):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("请求格式错误。")
+                if self.path == "/control/stop":
+                    expected = getattr(self.server, "control_key", None)
+                    supplied = self.headers.get("X-Echo-Control", "")
+                    if not expected or not hmac.compare_digest(expected, supplied):
+                        return self.reply(403, {"error": "仅供本机启动器控制。"})
+                    self.reply(202, {"stopping": True})
+                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+                    return
                 if self.path == "/jobs":
                     return self.reply(202, jobs.start(data))
                 model_action = re.fullmatch(r"/models/([a-z0-9-]+)/(install|cancel|remove)", self.path)
@@ -542,25 +552,53 @@ def main():
                         help="auto: use CUDA / Apple MPS when available, otherwise CPU; explicit GPU: no fallback")
     parser.add_argument("--port", type=int, choices=PORTS, default=PORT,
                         help="preferred loopback port; automatically falls back within 8765–8774")
+    parser.add_argument("--managed", action="store_true", help="fixed-port managed instance (no port fallback)")
+    parser.add_argument("--control-key", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--state", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    existing = find_running_service()
+    control_key = None
+    if args.managed:
+        if not args.control_key or not args.state:
+            parser.error("后台模式需要由 run.sh --background 或 run.ps1 --background 启动。")
+        control_key = args.control_key.read_text(encoding="utf-8")
+        if len(control_key) < 32:
+            parser.error("托管控制凭据无效。")
+    running_lock = None
+    if args.managed:
+        running_lock = InstanceLock(args.state / 'running.lock')
+        if not running_lock.acquire():
+            print('本项目已有后台服务正在运行或启动。', file=sys.stderr)
+            return 1
+    existing = None if args.managed else find_running_service(instance=identity(Path(__file__).resolve().parent.parent, args.cache))
     if existing is not None:
         print(f"Echo 伴奏服务已在运行：http://127.0.0.1:{existing}，无需重复启动。", flush=True)
         print("可关闭本次终端，直接使用插件；刚更新服务代码时，请先在原终端按 Ctrl+C 停止旧服务，再重新启动。", flush=True)
         return 0
     try:
         # Reserve a free port before loading models or touching cached jobs.
-        server = bind_server(BaseHTTPRequestHandler, args.port)
+        server = bind_server(BaseHTTPRequestHandler, args.port, strict=True) if args.managed else bind_server(BaseHTTPRequestHandler, args.port)
     except RuntimeError as error:
         print(str(error), file=sys.stderr)
+        if running_lock:
+            running_lock.close()
         return 1
     jobs = None
+    previous_term = signal.getsignal(signal.SIGTERM)
+    def terminate(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, terminate)
     try:
         args.cache.mkdir(parents=True, exist_ok=True)
         accelerator = probe_device(args.device)
         models = ModelManager(Path(__file__).resolve().parent.parent)
         jobs = Jobs(args.cache, accelerator=accelerator, allow_cpu_fallback=args.device == "auto", models=models)
+        server.instance_id = identity(Path(__file__).resolve().parent.parent, args.cache)
+        server.installation_id = identity(Path(__file__).resolve().parent.parent, Path(__file__).resolve().parent.parent)
+        server.managed = args.managed
+        server.control_key = control_key
         server.RequestHandlerClass = handler(jobs)
+        if args.managed:
+            write_json(args.state / "runtime.json", {"running": True})
         if server.server_port != args.port:
             print(f"端口 {args.port} 被其他程序占用，已自动改用 {server.server_port}；更新后的扩展会自动连接。", flush=True)
         print(f"Echo 伴奏服务已启动：http://127.0.0.1:{server.server_port}（Ctrl+C 停止）", flush=True)
@@ -577,6 +615,11 @@ def main():
         server.server_close()
         if jobs is not None:
             jobs.close()
+        if args.managed:
+            write_json(args.state / "runtime.json", {"running": False})
+        signal.signal(signal.SIGTERM, previous_term)
+        if running_lock:
+            running_lock.close()
     return 0
 
 

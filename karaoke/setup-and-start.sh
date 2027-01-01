@@ -130,5 +130,9 @@ if ! cmp -s "$project_dir/karaoke/requirements.txt" "$marker" || ! "$venv_python
   "$venv_python" -m pip check
   cp "$project_dir/karaoke/requirements.txt" "$marker"
 fi
+if [[ "${ECHO_INSTALL_ONLY:-0}" == 1 ]]; then
+  echo '依赖准备完成；未启动服务，未启用登录自启。'
+  exit 0
+fi
 echo '准备完成。正在启动伴奏服务，请保持此终端开启；Ctrl+C 停止。'
 exec bash "$project_dir/karaoke/start.sh" "$@"
