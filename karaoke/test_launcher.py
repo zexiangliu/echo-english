@@ -94,7 +94,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_foreign_port_rejection_does_not_change_credentials_or_start_process(self):
         args=self.args();args.background=True
-        with patch('launcher.existing',return_value=None),patch('launcher.probe',return_value={'foreign':True}),patch('launcher.interpreter',return_value=Path(sys.executable)),patch('launcher.subprocess.Popen') as process:
+        with patch('launcher.existing',return_value=None),patch('launcher.check_port',side_effect=RuntimeError('后台端口被占用')),patch('launcher.interpreter',return_value=Path(sys.executable)),patch('launcher.subprocess.Popen') as process:
             with self.assertRaisesRegex(RuntimeError,'被占用'):launcher.start(self.root,args)
         self.assertFalse((self.root/'.cache/service/control.key').exists());process.assert_not_called()
 
@@ -122,13 +122,20 @@ class LauncherTests(unittest.TestCase):
     def test_detached_spawn_options_are_portable_and_failures_show_logs(self):
         args=self.args();args.background=True
         process=Mock(returncode=17);process.poll.return_value=17
-        with patch('launcher.existing',return_value=None),patch('launcher.probe',return_value=None),patch('launcher.interpreter',return_value=Path(sys.executable)),patch('launcher.subprocess.Popen',return_value=process) as spawn,contextlib.redirect_stdout(io.StringIO()):
+        with patch('launcher.existing',return_value=None),patch('launcher.probe',return_value=None),patch('launcher.check_port'),patch('launcher.interpreter',return_value=Path(sys.executable)),patch('launcher.subprocess.Popen',return_value=process) as spawn,contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError,'退出码 17'):launcher.start(self.root,args)
         kwargs=spawn.call_args.kwargs
         self.assertEqual(kwargs['stdin'],subprocess.DEVNULL);self.assertTrue(kwargs['close_fds']);self.assertEqual(kwargs['cwd'],self.root)
         if os.name=='nt':self.assertEqual(kwargs['creationflags'],subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP)
         else:self.assertTrue(kwargs['start_new_session'])
         self.assertNotIn('shell',kwargs)
+
+    def test_http_probe_timeout_does_not_mean_a_free_windows_port_is_busy(self):
+        args=self.args();args.background=True
+        process=Mock();process.poll.return_value=None
+        with patch('launcher.probe',return_value={'foreign':True,'reason':'TimeoutError'}),patch('launcher.check_port') as check,patch('launcher.interpreter',return_value=Path(sys.executable)),patch('launcher.subprocess.Popen',return_value=process) as spawn,patch('launcher.status',return_value={'ready':True,'address':'http://127.0.0.1:8765'}),contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(launcher.start(self.root,args),0)
+        check.assert_called_once_with(8765);spawn.assert_called_once()
 
     @unittest.skipIf(os.name=='nt','POSIX pseudo-terminal test; PowerShell parser is tested natively in CI')
     def test_interactive_menu_explains_options_and_exit_never_installs(self):

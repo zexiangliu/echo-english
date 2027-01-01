@@ -1,6 +1,7 @@
 """Lightweight foreground/background launcher; installation stays in platform scripts."""
 import argparse
 import http.client
+from http.server import BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from ports import PORTS
+from ports import PORTS, bind_server
 from service_state import identity, read_json, write_json, InstanceLock, is_running, lock_held
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -118,6 +119,13 @@ def stop(root, timeout=60):
     print('本项目的后台服务已安全停止。')
 
 
+def check_port(port):
+    # A short HTTP timeout is inconclusive on Windows, even for a free port.
+    # Ask the OS for an exclusive listener; the worker validates again at startup.
+    listener = bind_server(BaseHTTPRequestHandler, port, strict=True)
+    listener.server_close()
+
+
 def interpreter(root):
     python = root / '.venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     if not python.is_file():
@@ -170,9 +178,7 @@ def start(root, args):
         # A concurrent launcher may have won while this one was probing ports.
         if is_running(state):
             raise RuntimeError('后台启动正在进行，请稍后查看 --status。')
-        occupied = probe(port)
-        if occupied:
-            raise RuntimeError(f'后台端口 {port} 被占用或不可用（{occupied.get("reason", "已有 HTTP 服务")}）；不会关闭其他程序。请显式选择 --port 8766，或使用默认前台模式自动避让。')
+        check_port(port)
         write_json(state / 'launch.json', {'port': port, 'cache': str(cache), 'device': device})
         key = state / 'control.key'
         # Safe to replace only while running.lock is free and start.lock is held.
